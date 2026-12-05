@@ -56,7 +56,10 @@ def main():
             try:
                 r = svc.handle_message(json.loads(line))
                 if r:
-                    print(f"{r['incident_id']}: judge {r['verdict']} ({r['judge_mode']}) | {r['severity']} ({r['risk_score']}) "
+                    # one line per message: says whether it was judged now or read back from M3 (cached), and which version
+                    state = "cached" if r.get("cached") else "judged"
+                    print(f"{time.strftime('%H:%M:%S')} {r['incident_id']} v{r.get('incident_version')} [{state}]: "
+                          f"judge {r['verdict']} ({r['judge_mode']}) | {r['severity']} ({r['risk_score']}) "
                           f"grounded={r['grounded']} | {r.get('judge_reason', '')}", flush=True)
             except Exception:
                 logging.exception("failed message")

@@ -1,5 +1,8 @@
 """Small HTTP API of the assessment service, served by the worker process (`python -m agent_service --port 8004`).
 Internal only: M6 reads assessments from M3, not from here."""
+import logging
+
+log = logging.getLogger("assessment.api")
 
 
 def create_app(service):
@@ -22,9 +25,15 @@ def create_app(service):
     def assess(iid: str, force: bool = False):
         """Judge one incident now (e.g. after training new judges: force=true re-judges the current version)."""
         try:
-            return service.assess(iid, force)
+            r = service.assess(iid, force)
         except M3Error as e:
             raise HTTPException(e.status if e.status in (404, 503) else 502, str(e))
+        # log API-triggered assessments too, so a manual re-judge shows up in the service log
+        state = "cached" if r.get("cached") else "judged"
+        log.info("%s v%s [%s] (api%s): judge %s (%s) | %s (%s) | %s", iid, r.get("incident_version"), state,
+                 ", force" if force else "", r.get("verdict"), r.get("judge_mode"), r.get("severity"),
+                 r.get("risk_score"), r.get("judge_reason", ""))
+        return r
 
     @app.get("/search")
     def search(q: str, k: int = 4):

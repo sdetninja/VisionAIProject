@@ -4,7 +4,7 @@ import json
 import pytest
 from PIL import Image
 
-from agent_service.factory import build
+from agent_service.factory import build, load_scorer
 from agent_service.guardrails import validate
 from agent_service.judge.panel import DisabledPanel
 from agent_service.kb import BM25Retriever, load_chunks
@@ -201,6 +201,15 @@ def test_fire_smoke_panel_table(vit, opus, sonnet, expect):
     assert svc.counters["llm_cost_usd"] == pytest.approx(0.02)
 
 
+def test_judge_mode_says_which_judges_ran():
+    # regression: with the LLM panel off, fire/smoke used only the ViT and must not claim "vit+llm"
+    d, imgs = with_evidence(inc(event_type="HAZARD_DETECTED", missing_ppe=[], hazard_class="fire"), bbox=(100, 50, 400, 300))
+    svc, _ = svc_for(d, imgs, StubScorer(hazard=0.99))              # default panel: DisabledPanel
+    a = svc.assess("INC-000001")
+    assert a["verdict"] == "UNSURE" and a["judge_mode"] == "vit"
+    assert "LLM panel not enabled" in a["judge_reason"] or "not enabled" in str(a["llm"])
+
+
 def test_fire_without_api_key_is_unsure():
     d, imgs = with_evidence(inc(event_type="HAZARD_DETECTED", missing_ppe=[], hazard_class="smoke"))
     svc, _ = svc_for(d, imgs, StubScorer(hazard=0.01))
@@ -246,3 +255,10 @@ def test_handle_message_topics():
     assert svc.handle_message({"topic": "incident.status_changed.v1", "payload": {}}) is None
     r = svc.handle_message({"topic": "incident.created.v1", "payload": {"incident": {"incident_id": "INC-000001"}}})
     assert r["incident_id"] == "INC-000001"
+
+
+def test_missing_judge_checkpoint_does_not_block_the_service(tmp_path):
+    # regression: thresholds.yaml present but a checkpoint missing used to crash the worker at start-up
+    t = tmp_path / "thresholds.yaml"
+    t.write_text("models:\n  vit_s: vit_s/best.pt\nthresholds: {}\n")
+    assert load_scorer(str(t)) is None

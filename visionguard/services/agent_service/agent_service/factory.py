@@ -21,8 +21,13 @@ def load_scorer(thresholds_path):
         log.warning("judge thresholds %s not found (train them: milestone0 scripts 10-12): PPE incidents get NO_JUDGE",
                     thresholds_path)
         return None
-    from .judge.vit import VitEnsemble
-    s = VitEnsemble(thresholds_path)
+    try:
+        from .judge.vit import VitEnsemble
+        s = VitEnsemble(thresholds_path)
+    except Exception as e:           # a missing checkpoint or torch must not stop the service: PPE falls back to NO_JUDGE
+        log.error("ViT judges NOT loaded (%s: %s): PPE incidents get NO_JUDGE until the checkpoints exist; "
+                  "fire/smoke still goes to the LLM panel if enabled", type(e).__name__, e)
+        return None
     log.info("ViT judges loaded on %s: %s", s.device, ", ".join(s.versions))
     return s
 

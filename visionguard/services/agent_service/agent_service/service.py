@@ -54,7 +54,7 @@ class AssessmentService:
         prev = inc.get("assessment")
         if prev and prev.get("incident_version") == ver and not force:
             self.counters["cached"] += 1
-            return prev
+            return {**prev, "cached": True}      # reported as "cached" in the worker log; nothing is re-posted
         t0 = time.time()
         try:
             j = self.judge.judge(inc, self.m3.evidence)

@@ -146,5 +146,9 @@ class Judge:
         verdict = hazard_verdict(vit["verdict"] if vit else None, llm)
         parts = [f"ViT P(fire/smoke) {vit['ensemble']:.2f} -> {vit['verdict']}" if vit else "ViT: no score"]
         parts += [f"{n}: {j['verdict']}" + (f" ({j['error']})" if j.get("error") else "") for n, j in llm.items()]
-        return {"verdict": verdict, "judge_mode": "vit+llm", "vit": {"hazard": vit} if vit else None, "llm": llm,
+        # judge_mode says which judges actually ran: "vit+llm" only when the LLM panel is enabled (a DisabledPanel
+        # returns UNSURE without asking anyone, so it is not a second judge).
+        panel_on = not isinstance(self.panel, DisabledPanel)
+        mode = ("vit+llm" if panel_on else "vit") if vit else ("llm" if panel_on else "none")
+        return {"verdict": verdict, "judge_mode": mode, "vit": {"hazard": vit} if vit else None, "llm": llm,
                 "reason": "; ".join(parts)}

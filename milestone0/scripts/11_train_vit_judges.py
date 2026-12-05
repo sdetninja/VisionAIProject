@@ -78,17 +78,20 @@ def train_one(key, a, dev):
     tr = datasets.ImageFolder(DATA / "train", tfms(True))
     va = datasets.ImageFolder(DATA / "val", tfms(False))
     assert tr.classes == CLASSES, tr.classes
+    # one index list into the full training set; labels come from the same list, so the cap and --limit compose
+    idx = list(range(len(tr.samples)))
     if a.train_cap:                                              # at most N crops per class (bounded training time)
         g = torch.Generator().manual_seed(0)
         per = {}
         for i in torch.randperm(len(tr.samples), generator=g).tolist():
             per.setdefault(tr.samples[i][1], []).append(i)
-        tr = Subset(tr, sorted(i for v in per.values() for i in v[: a.train_cap]))
-    if a.limit:
+        idx = sorted(i for v in per.values() for i in v[: a.train_cap])
+    if a.limit:                                                  # smoke test: a random subset of the (capped) set
         g = torch.Generator().manual_seed(0)
-        tr = Subset(tr.dataset if isinstance(tr, Subset) else tr, torch.randperm(len(tr), generator=g)[: a.limit].tolist())
-        va = Subset(va, torch.randperm(len(va), generator=g)[: a.limit // 2].tolist())
-    targets = [tr.dataset.samples[i][1] for i in tr.indices] if isinstance(tr, Subset) else [y for _, y in tr.samples]
+        idx = [idx[j] for j in torch.randperm(len(idx), generator=g)[: a.limit].tolist()]
+        va = Subset(va, torch.randperm(len(va), generator=g)[: max(2, a.limit // 2)].tolist())
+    tr = Subset(tr, idx)
+    targets = [tr.dataset.samples[i][1] for i in idx]
     counts = torch.bincount(torch.tensor(targets), minlength=len(CLASSES)).float()
     weights = (counts.sum() / counts.clamp(min=1)) ** 0.5            # inverse sqrt frequency: vest/fire are smaller
     weights = weights / weights.mean()
@@ -99,7 +102,7 @@ def train_one(key, a, dev):
     model = timm.create_model(spec["name"], pretrained=True, num_classes=len(CLASSES), **spec.get("kw", {})).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=spec["lr"], weight_decay=0.05)
     steps = a.epochs * len(tl)
-    assert steps >= 10, f"only {steps} training steps: use a larger --limit"
+    assert steps >= 1, "no training steps: the training set is empty (check --limit / --train-cap and the crops folder)"
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=spec["lr"], total_steps=steps, pct_start=min(0.3, max(0.1, 3 / steps)))
     loss_fn = nn.CrossEntropyLoss(weight=weights.to(dev), label_smoothing=0.1)
     say(f"model {spec['name']}  train {len(tr)}  val {len(va)}  epochs {a.epochs}  device {dev}  class weights",

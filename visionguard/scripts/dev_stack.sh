@@ -39,6 +39,8 @@ run() {   # run <name> <dir> <command...>: background process, log to .dev/logs/
     echo "  $name already running (pid $(cat "$PIDS/$name.pid"))"; return
   fi
   # background the command itself (not a subshell), so $! is the service PID and no shell keeps our stdout open
+  # keep the previous run's log as <name>.prev.log instead of overwriting it, so a restart never erases evidence
+  [[ -s "$LOGS/$name.log" ]] && mv -f "$LOGS/$name.log" "$LOGS/$name.prev.log"
   pushd "$dir" > /dev/null
   nohup "$@" > "$LOGS/$name.log" 2>&1 < /dev/null &
   echo $! > "$PIDS/$name.pid"
@@ -60,6 +62,15 @@ start() {
   esac
   ensure_env
   mkdir -p "$SVC/incident_service/data" "$SVC/backend_api/data"
+  # Drop logs and pid files of services that are no longer started (e.g. m5 from before architecture v3),
+  # so an old crash does not look like a current failure.
+  for f in "$LOGS"/*.log "$PIDS"/*.pid; do
+    [[ -e "$f" ]] || continue
+    case "$(basename "$f" | sed -e 's/\.prev\.log$//' -e 's/\.log$//' -e 's/\.pid$//')" in
+      m1|m2|m3|m3api|m4|m6|m7) ;;
+      *) echo "  removing stale $(basename "$f")"; rm -f "$f" ;;
+    esac
+  done
   local judge="${JUDGE_THRESHOLDS:-$VG/../milestone0/runs/judge/thresholds.yaml}"
   [[ -f "$judge" ]] || echo "  NOTE: $judge not found: PPE incidents get NO_JUDGE (train the judges: milestone0 scripts 10-12)"
   echo "Starting VisionGuard ($mode)"
